@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
+  <!-- Book Cover -->
+  <rect x="18" y="10" width="60" height="80" rx="6" fill="#3B2A1E"/>
+  
+  <!-- Spine -->
+  <path d="M18 10 h 12 v 80 h -12 a 6 6 0 0 1 -6 -6 v -68 a 6 6 0 0 1 6 -6 z" fill="#241912"/>
+  
+  <!-- Pages/paper sticking out slightly on the right -->
+  <rect x="74" y="14" width="6" height="72" rx="2" fill="#F6EEE0"/>
+  
+  <!-- Brass lock strap -->
+  <rect x="70" y="42" width="12" height="16" rx="2" fill="#3B2A1E"/>
+  
+  <!-- Brass lock plate -->
+  <rect x="74" y="44" width="10" height="12" rx="2" fill="#C9A227"/>
+  
+  <!-- Keyhole -->
+  <circle cx="79" cy="49" r="1.5" fill="#3B2A1E"/>
+  <rect x="78.2" y="49" width="1.6" height="3" fill="#3B2A1E"/>
+</svg>

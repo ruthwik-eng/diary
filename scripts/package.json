@@ -1,0 +1,8 @@
+{
+  "name": "diary-scripts",
+  "private": true,
+  "description": "Server-side scripts — never bundled into the browser app.",
+  "dependencies": {
+    "firebase-admin": "^12"
+  }
+}
