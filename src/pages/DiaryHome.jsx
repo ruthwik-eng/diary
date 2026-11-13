@@ -18,13 +18,13 @@ import { useUnlock }                        from '@/contexts/UnlockContext'
 import { supabase }                         from '@/lib/supabase'
 
 // ── Configuration Constants ──────────────────────────────────────────────────
-// 90 past days (3 months) + today + 5 future days = 96 pages.
+// 30 past days (1 month window) + today + 5 future days = 36 pages.
 // Must be an EVEN number so that in two-page spread mode, every spread
 // always has both a left and right page (no blank half-empty book).
-const PAST_DAYS   = 90
+const PAST_DAYS   = 30
 const FUTURE_DAYS = 5
-const TOTAL_PAGES = PAST_DAYS + 1 + FUTURE_DAYS // 96 pages (even)
-const TODAY_INDEX = PAST_DAYS                   // index 90 is today (even, so left page)
+const TOTAL_PAGES = PAST_DAYS + 1 + FUTURE_DAYS // 36 pages (even)
+const TODAY_INDEX = PAST_DAYS                   // index 30 is baseDate (even, so left page)
 
 // ── Date Formatting Helpers (Local Time) ──────────────────────────────────────
 function getOffsetDateString(offset) {
@@ -583,16 +583,6 @@ export default function DiaryHome() {
     return urlDate || getOffsetDateString(0)
   })
 
-  // If URL changes to a date outside dateList, sync baseDate so the book loads that range
-  useEffect(() => {
-    if (urlDate) {
-      const exists = dateList.some(day => day.dateStr === urlDate)
-      if (!exists) {
-        setBaseDate(urlDate)
-      }
-    }
-  }, [urlDate, dateList])
-
   // Date generators relative to baseDate
   const getOffsetDateStringFromBase = (offset) => {
     const base = new Date(baseDate + 'T00:00:00')
@@ -633,6 +623,16 @@ export default function DiaryHome() {
     return list
   }, [baseDate])
 
+  // If URL changes to a date outside dateList, sync baseDate so the book loads that range
+  useEffect(() => {
+    if (urlDate) {
+      const exists = dateList.some(day => day.dateStr === urlDate)
+      if (!exists) {
+        setBaseDate(urlDate)
+      }
+    }
+  }, [urlDate, dateList])
+
   const initialActiveIndex = useMemo(() => {
     if (!urlDate) return TODAY_INDEX
     const idx = dateList.findIndex(day => day.dateStr === urlDate)
@@ -645,6 +645,45 @@ export default function DiaryHome() {
   const [flipInstance,   setFlipInstance]   = useState(null)
   const [isFullView,     setIsFullView]     = useState(false)
   const [isBookReady,    setIsBookReady]    = useState(false)
+
+  // ── Memories / Archive State ────────────────────────────────────────────────
+  const [allMemories,     setAllMemories]     = useState([])
+  const [isMemoriesOpen,  setIsMemoriesOpen]  = useState(false)
+  const [loadingMemories, setLoadingMemories] = useState(false)
+
+  const loadAllMemories = async () => {
+    if (!user) return
+    setLoadingMemories(true)
+    try {
+      const { data, error } = await supabase
+        .from('entries')
+        .select('entry_date, mood, content, photo_url')
+        .eq('user_id', user.uid)
+        .order('entry_date', { ascending: false })
+      if (!error && data) {
+        setAllMemories(data)
+      }
+    } catch (err) {
+      console.error('[DiaryHome] Failed to load memories:', err)
+    } finally {
+      setLoadingMemories(false)
+    }
+  }
+
+  const handleMemorySelect = (dateStr) => {
+    const targetIndex = dateList.findIndex(day => day.dateStr === dateStr)
+    if (targetIndex !== -1) {
+      if (flipInstance) {
+        isProgrammaticFlipRef.current = true
+        flipInstance.flip(targetIndex)
+      }
+      setActiveIndex(targetIndex)
+      navigate(`/diary/${dateStr}`, { replace: true })
+    } else {
+      setBaseDate(dateStr)
+      navigate(`/diary/${dateStr}`, { replace: true })
+    }
+  }
 
   const closeFullView = () => {
     setIsBookReady(false)
@@ -1472,37 +1511,52 @@ export default function DiaryHome() {
 
       {/* Header controls */}
       <header className="diary-top-nav">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <span className="diary-title-label">{isFullView ? 'Focus Mode' : 'My Diary'}</span>
           {!isFullView && (
-            <button
-              type="button"
-              onClick={() => datePickerRef.current?.showPicker ? datePickerRef.current.showPicker() : datePickerRef.current?.focus()}
-              className="diary-jump-btn"
-              title="Jump to a specific date"
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-                <line x1="16" y1="2" x2="16" y2="6" />
-                <line x1="8" y1="2" x2="8" y2="6" />
-                <line x1="3" y1="10" x2="21" y2="10" />
-              </svg>
-              <span>Jump to Date</span>
-              <input
-                ref={datePickerRef}
-                type="date"
-                value={dateList[activeIndex]?.dateStr || ''}
-                onChange={handleDateJump}
-                style={{
-                  position: 'absolute',
-                  opacity: 0,
-                  width: '1px',
-                  height: '1px',
-                  pointerEvents: 'none',
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  loadAllMemories()
+                  setIsMemoriesOpen(true)
                 }}
-                tabIndex={-1}
-              />
-            </button>
+                className="diary-jump-btn"
+                title="View all past memories"
+              >
+                <span>📖</span>
+                <span>Memories</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => datePickerRef.current?.showPicker ? datePickerRef.current.showPicker() : datePickerRef.current?.focus()}
+                className="diary-jump-btn"
+                title="Jump to a specific date"
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+                  <line x1="16" y1="2" x2="16" y2="6" />
+                  <line x1="8" y1="2" x2="8" y2="6" />
+                  <line x1="3" y1="10" x2="21" y2="10" />
+                </svg>
+                <span>Jump to Date</span>
+                <input
+                  ref={datePickerRef}
+                  type="date"
+                  value={dateList[activeIndex]?.dateStr || ''}
+                  onChange={handleDateJump}
+                  style={{
+                    position: 'absolute',
+                    opacity: 0,
+                    width: '1px',
+                    height: '1px',
+                    pointerEvents: 'none',
+                  }}
+                  tabIndex={-1}
+                />
+              </button>
+            </>
           )}
         </div>
         <button onClick={handleCloseDiary} className="diary-close-btn">
@@ -1578,6 +1632,201 @@ export default function DiaryHome() {
           </button>
         )}
       </div>
+
+      {/* Memories Slide-Over Drawer */}
+      <AnimatePresence>
+        {isMemoriesOpen && (
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 100,
+              display: 'flex',
+              justifyContent: 'flex-start',
+            }}
+          >
+            {/* Backdrop */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsMemoriesOpen(false)}
+              style={{
+                position: 'absolute',
+                inset: 0,
+                backgroundColor: 'rgba(59, 42, 30, 0.4)',
+                backdropFilter: 'blur(3px)',
+              }}
+            />
+
+            {/* Drawer Panel */}
+            <motion.aside
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ type: 'spring', damping: 26, stiffness: 240 }}
+              style={{
+                position: 'relative',
+                zIndex: 1,
+                width: '100%',
+                maxWidth: '380px',
+                height: '100%',
+                backgroundColor: '#F6EEE0',
+                borderRight: '1px solid rgba(201, 162, 39, 0.3)',
+                boxShadow: '8px 0 32px rgba(0,0,0,0.18)',
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
+              }}
+            >
+              {/* Header */}
+              <div
+                style={{
+                  padding: '24px 24px 18px',
+                  borderBottom: '1px solid rgba(201, 162, 39, 0.2)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <div>
+                  <h2
+                    style={{
+                      margin: 0,
+                      fontFamily: "'Playfair Display', Georgia, serif",
+                      fontSize: '22px',
+                      color: '#5C4A2A',
+                      fontWeight: 600,
+                    }}
+                  >
+                    Your Memories
+                  </h2>
+                  <p
+                    style={{
+                      margin: '4px 0 0 0',
+                      fontFamily: "'EB Garamond', Georgia, serif",
+                      fontSize: '14px',
+                      color: '#9E8B72',
+                      fontStyle: 'italic',
+                    }}
+                  >
+                    All past writings across time
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsMemoriesOpen(false)}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    fontSize: '22px',
+                    color: '#9E8B72',
+                    cursor: 'pointer',
+                    padding: '4px 8px',
+                    lineHeight: 1,
+                  }}
+                  title="Close memories"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {/* Entries list */}
+              <div
+                style={{
+                  flex: 1,
+                  overflowY: 'auto',
+                  padding: '16px 20px',
+                }}
+              >
+                {loadingMemories ? (
+                  <div style={{ textAlign: 'center', padding: '40px 0', color: '#9E8B72', fontStyle: 'italic' }}>
+                    Gathering your memories...
+                  </div>
+                ) : allMemories.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '48px 16px', color: '#9E8B72' }}>
+                    <p style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: '18px', color: '#5C4A2A' }}>
+                      No entries yet
+                    </p>
+                    <p style={{ fontStyle: 'italic', fontSize: '14px' }}>
+                      Your diary is waiting for its first memory. Turn to today's page and write your heart out!
+                    </p>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                    {allMemories.map((entry) => {
+                      const entryDateObj = new Date(entry.entry_date + 'T00:00:00')
+                      const formattedDate = entryDateObj.toLocaleDateString('en-US', {
+                        weekday: 'short',
+                        month: 'short',
+                        day: 'numeric',
+                        year: 'numeric',
+                      })
+                      const preview = entry.content ? entry.content.replace(/\n+/g, ' ').slice(0, 90) : 'Photo memory recorded'
+                      const isCurrent = entry.entry_date === (dateList[activeIndex]?.dateStr)
+
+                      return (
+                        <div
+                          key={entry.entry_date}
+                          onClick={() => {
+                            handleMemorySelect(entry.entry_date)
+                            setIsMemoriesOpen(false)
+                          }}
+                          style={{
+                            padding: '14px 16px',
+                            borderRadius: '8px',
+                            background: isCurrent ? 'rgba(201, 162, 39, 0.15)' : 'rgba(255, 255, 255, 0.55)',
+                            border: isCurrent ? '1px solid #C9A227' : '1px solid rgba(201, 162, 39, 0.2)',
+                            cursor: 'pointer',
+                            transition: 'all 0.2s ease',
+                          }}
+                          onMouseOver={(e) => {
+                            if (!isCurrent) e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.85)'
+                          }}
+                          onMouseOut={(e) => {
+                            if (!isCurrent) e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.55)'
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                            <span
+                              style={{
+                                fontFamily: "'Playfair Display', Georgia, serif",
+                                fontSize: '15px',
+                                fontWeight: 600,
+                                color: '#5C4A2A',
+                              }}
+                            >
+                              {formattedDate}
+                            </span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              {entry.photo_url && <span title="Contains a photo memory">📷</span>}
+                              {entry.mood && <span title={`Mood: ${entry.mood}`}>✦</span>}
+                            </div>
+                          </div>
+                          <p
+                            style={{
+                              margin: 0,
+                              fontFamily: "'Caveat', cursive, serif",
+                              fontSize: '16px',
+                              color: '#3B2A1E',
+                              lineHeight: 1.35,
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                          >
+                            {preview}
+                          </p>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }
