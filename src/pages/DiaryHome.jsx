@@ -18,10 +18,13 @@ import { useUnlock }                        from '@/contexts/UnlockContext'
 import { supabase }                         from '@/lib/supabase'
 
 // ── Configuration Constants ──────────────────────────────────────────────────
-const PAST_DAYS   = 10
-const FUTURE_DAYS = 4
-const TOTAL_PAGES = PAST_DAYS + 1 + FUTURE_DAYS // 15 pages
-const TODAY_INDEX = PAST_DAYS                   // index 10 is today
+// 90 past days (3 months) + today + 5 future days = 96 pages.
+// Must be an EVEN number so that in two-page spread mode, every spread
+// always has both a left and right page (no blank half-empty book).
+const PAST_DAYS   = 90
+const FUTURE_DAYS = 5
+const TOTAL_PAGES = PAST_DAYS + 1 + FUTURE_DAYS // 96 pages (even)
+const TODAY_INDEX = PAST_DAYS                   // index 90 is today (even, so left page)
 
 // ── Date Formatting Helpers (Local Time) ──────────────────────────────────────
 function getOffsetDateString(offset) {
@@ -568,6 +571,7 @@ export default function DiaryHome() {
 
   const isProgrammaticFlipRef = useRef(false)
   const urlDateRef = useRef(urlDate)
+  const datePickerRef = useRef(null)
 
   // Sync urlDate to ref to avoid stale closures in listeners
   useEffect(() => {
@@ -575,9 +579,19 @@ export default function DiaryHome() {
   }, [urlDate])
 
   // Base date around which we align the book range, stable per mount session
-  const [baseDate] = useState(() => {
+  const [baseDate, setBaseDate] = useState(() => {
     return urlDate || getOffsetDateString(0)
   })
+
+  // If URL changes to a date outside dateList, sync baseDate so the book loads that range
+  useEffect(() => {
+    if (urlDate) {
+      const exists = dateList.some(day => day.dateStr === urlDate)
+      if (!exists) {
+        setBaseDate(urlDate)
+      }
+    }
+  }, [urlDate, dateList])
 
   // Date generators relative to baseDate
   const getOffsetDateStringFromBase = (offset) => {
@@ -790,10 +804,38 @@ export default function DiaryHome() {
     flipInstance?.flipNext()
   }
 
+  const handleDateJump = (e) => {
+    const selected = e.target.value
+    if (!selected) return
+
+    const targetIndex = dateList.findIndex(day => day.dateStr === selected)
+    if (targetIndex !== -1) {
+      if (flipInstance) {
+        isProgrammaticFlipRef.current = true
+        flipInstance.flip(targetIndex)
+      }
+      setActiveIndex(targetIndex)
+      navigate(`/diary/${selected}`, { replace: true })
+    } else {
+      setBaseDate(selected)
+      navigate(`/diary/${selected}`, { replace: true })
+    }
+  }
+
   // Return to today ribbon bookmark action
   const handleJumpToToday = () => {
-    if (flipInstance && activeIndex !== TODAY_INDEX) {
-      flipInstance.flip(TODAY_INDEX)
+    const todayStr = getOffsetDateString(0)
+    const todayIndex = dateList.findIndex(day => day.dateStr === todayStr)
+    if (todayIndex !== -1) {
+      if (flipInstance && activeIndex !== todayIndex) {
+        isProgrammaticFlipRef.current = true
+        flipInstance.flip(todayIndex)
+        setActiveIndex(todayIndex)
+        navigate(`/diary/${todayStr}`, { replace: true })
+      }
+    } else {
+      setBaseDate(todayStr)
+      navigate(`/diary/${todayStr}`, { replace: true })
     }
   }
 
@@ -829,7 +871,12 @@ export default function DiaryHome() {
     ))
   }, [dateList, entriesMap, user])
 
-  const isTodayVisible = activeIndex === TODAY_INDEX
+  const isTodayVisible = useMemo(() => {
+    const todayStr = getOffsetDateString(0)
+    const todayIndex = dateList.findIndex(day => day.dateStr === todayStr)
+    if (todayIndex === -1) return false
+    return activeIndex === todayIndex || activeIndex + 1 === todayIndex
+  }, [activeIndex, dateList])
 
   return (
     <div className={`diary-wrapper ${isFullView ? 'full-view-mode' : ''}`}>
@@ -895,6 +942,29 @@ export default function DiaryHome() {
         }
         .diary-close-btn:hover {
           color: #3B2A1E;
+        }
+
+        .diary-jump-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          position: relative;
+          background: rgba(255, 255, 255, 0.6);
+          border: 1px solid rgba(201, 162, 39, 0.3);
+          color: #5C4A2A;
+          font-family: 'Playfair Display', Georgia, serif;
+          font-size: 13px;
+          font-weight: 500;
+          padding: 5px 14px;
+          border-radius: 20px;
+          cursor: pointer;
+          transition: all 0.2s ease;
+          box-shadow: 0 2px 6px rgba(0,0,0,0.04);
+        }
+        .diary-jump-btn:hover {
+          background: rgba(201, 162, 39, 0.12);
+          border-color: #C9A227;
+          transform: translateY(-1px);
         }
 
         /* 3D Book spine & shadows */
@@ -1402,7 +1472,39 @@ export default function DiaryHome() {
 
       {/* Header controls */}
       <header className="diary-top-nav">
-        <span className="diary-title-label">{isFullView ? 'Focus Mode' : 'My Diary'}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+          <span className="diary-title-label">{isFullView ? 'Focus Mode' : 'My Diary'}</span>
+          {!isFullView && (
+            <button
+              type="button"
+              onClick={() => datePickerRef.current?.showPicker ? datePickerRef.current.showPicker() : datePickerRef.current?.focus()}
+              className="diary-jump-btn"
+              title="Jump to a specific date"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+                <line x1="16" y1="2" x2="16" y2="6" />
+                <line x1="8" y1="2" x2="8" y2="6" />
+                <line x1="3" y1="10" x2="21" y2="10" />
+              </svg>
+              <span>Jump to Date</span>
+              <input
+                ref={datePickerRef}
+                type="date"
+                value={dateList[activeIndex]?.dateStr || ''}
+                onChange={handleDateJump}
+                style={{
+                  position: 'absolute',
+                  opacity: 0,
+                  width: '1px',
+                  height: '1px',
+                  pointerEvents: 'none',
+                }}
+                tabIndex={-1}
+              />
+            </button>
+          )}
+        </div>
         <button onClick={handleCloseDiary} className="diary-close-btn">
           {isFullView ? 'Back to Book' : 'Close Diary'}
         </button>
@@ -1469,7 +1571,7 @@ export default function DiaryHome() {
           <button
             className="nav-arrow next"
             onClick={handleNext}
-            disabled={isLoading || activeIndex === TOTAL_PAGES - 1}
+            disabled={isLoading || activeIndex >= TOTAL_PAGES - 2}
             aria-label="Next page"
           >
             ›
