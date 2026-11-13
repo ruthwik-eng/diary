@@ -16,6 +16,7 @@ import { PageFlip }                         from 'page-flip'
 import { useAuth }                          from '@/contexts/AuthContext'
 import { useUnlock }                        from '@/contexts/UnlockContext'
 import { supabase }                         from '@/lib/supabase'
+import VintageCalendar                      from '@/components/VintageCalendar'
 
 // ── Configuration Constants ──────────────────────────────────────────────────
 // 30 past days (1 month window) + today + 5 future days = 36 pages.
@@ -571,7 +572,6 @@ export default function DiaryHome() {
 
   const isProgrammaticFlipRef = useRef(false)
   const urlDateRef = useRef(urlDate)
-  const datePickerRef = useRef(null)
 
   // Sync urlDate to ref to avoid stale closures in listeners
   useEffect(() => {
@@ -649,6 +649,7 @@ export default function DiaryHome() {
   // ── Memories / Archive State ────────────────────────────────────────────────
   const [allMemories,     setAllMemories]     = useState([])
   const [isMemoriesOpen,  setIsMemoriesOpen]  = useState(false)
+  const [isCalendarOpen,  setIsCalendarOpen]  = useState(false)
   const [loadingMemories, setLoadingMemories] = useState(false)
 
   const loadAllMemories = async () => {
@@ -669,6 +670,12 @@ export default function DiaryHome() {
       setLoadingMemories(false)
     }
   }
+
+  useEffect(() => {
+    if (user) {
+      loadAllMemories()
+    }
+  }, [user])
 
   const handleMemorySelect = (dateStr) => {
     const targetIndex = dateList.findIndex(day => day.dateStr === dateStr)
@@ -841,24 +848,6 @@ export default function DiaryHome() {
   const handleNext = () => {
     console.log('[DiaryHome] Next button clicked, flipInstance exists:', !!flipInstance)
     flipInstance?.flipNext()
-  }
-
-  const handleDateJump = (e) => {
-    const selected = e.target.value
-    if (!selected) return
-
-    const targetIndex = dateList.findIndex(day => day.dateStr === selected)
-    if (targetIndex !== -1) {
-      if (flipInstance) {
-        isProgrammaticFlipRef.current = true
-        flipInstance.flip(targetIndex)
-      }
-      setActiveIndex(targetIndex)
-      navigate(`/diary/${selected}`, { replace: true })
-    } else {
-      setBaseDate(selected)
-      navigate(`/diary/${selected}`, { replace: true })
-    }
   }
 
   // Return to today ribbon bookmark action
@@ -1528,34 +1517,33 @@ export default function DiaryHome() {
                 <span>Memories</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => datePickerRef.current?.showPicker ? datePickerRef.current.showPicker() : datePickerRef.current?.focus()}
-                className="diary-jump-btn"
-                title="Jump to a specific date"
-              >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-                  <line x1="16" y1="2" x2="16" y2="6" />
-                  <line x1="8" y1="2" x2="8" y2="6" />
-                  <line x1="3" y1="10" x2="21" y2="10" />
-                </svg>
-                <span>Jump to Date</span>
-                <input
-                  ref={datePickerRef}
-                  type="date"
-                  value={dateList[activeIndex]?.dateStr || ''}
-                  onChange={handleDateJump}
-                  style={{
-                    position: 'absolute',
-                    opacity: 0,
-                    width: '1px',
-                    height: '1px',
-                    pointerEvents: 'none',
+              <div style={{ position: 'relative' }}>
+                <button
+                  type="button"
+                  onClick={() => setIsCalendarOpen(prev => !prev)}
+                  className="diary-jump-btn"
+                  title="Jump to a specific date"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+                    <line x1="16" y1="2" x2="16" y2="6" />
+                    <line x1="8" y1="2" x2="8" y2="6" />
+                    <line x1="3" y1="10" x2="21" y2="10" />
+                  </svg>
+                  <span>Jump to Date</span>
+                </button>
+
+                <VintageCalendar
+                  isOpen={isCalendarOpen}
+                  onClose={() => setIsCalendarOpen(false)}
+                  selectedDate={dateList[activeIndex]?.dateStr}
+                  onSelectDate={(dateStr) => {
+                    handleMemorySelect(dateStr)
+                    setIsCalendarOpen(false)
                   }}
-                  tabIndex={-1}
+                  entryDates={allMemories.map(m => m.entry_date)}
                 />
-              </button>
+              </div>
             </>
           )}
         </div>
